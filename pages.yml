@@ -1,0 +1,52 @@
+name: Fieldcast Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: fieldcast-pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/configure-pages@v5
+      - name: Restore last successful feed snapshots
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: fieldcast-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fieldcast-v1-
+      - run: node --test tests/*.test.mjs
+      - name: Refresh Maidens snapshot
+        run: node scripts/snapshot.mjs
+        continue-on-error: true
+      - uses: actions/cache/save@v4
+        with:
+          path: data
+          key: fieldcast-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Stage public assets
+        run: |
+          mkdir public
+          cp -r app vendor icons data index.html manifest.webmanifest sw.js public/
+          # A code change rotates the offline shell. Hourly data refreshes do not.
+          sed -i "s/1.0.0/${GITHUB_SHA}/" public/sw.js
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4
